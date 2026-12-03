@@ -96,6 +96,68 @@ for (idx, value) in values.iter().enumerate() { }
 
 레이블은 작은따옴표로 시작하지만 문자 리터럴이 아니다. `for`와 `while`의 `break`는 값을 가질 수 없고(`loop`만 가능), 레이블을 단 `loop`에서는 `break 'label 값`이 가능하다.
 
+### 레이블로 값 반환하기
+
+레이블을 단 `loop`는 그 자체가 표현식이므로 `break '레이블 값`으로 바깥 반복을 종료하면서 값을 돌려주고, 변수로 받아 출력할 수 있다. 안쪽 `loop`의 값 없는 `break;`는 안쪽 반복만 종료한다.
+
+```rust
+fn main() {
+    // 곱이 30 이상이 되는 첫 (행, 열) 찾기
+    let mut row = 1;
+
+    let found = 'outer: loop {
+        let mut col = 1;
+        loop {
+            if row * col >= 30 {
+                // 바깥 loop를 종료하면서 값을 반환
+                break 'outer (row, col);
+            }
+            if col >= 10 {
+                break; // 안쪽 loop만 종료
+            }
+            col += 1;
+        }
+        row += 1;
+    };
+
+    println!("찾은 위치: {:?}", found);
+    println!("행={}, 열={}", found.0, found.1);
+}
+```
+
+```text
+찾은 위치: (3, 10)
+행=3, 열=10
+```
+
+값을 반환하는 모든 `break`는 타입이 같아야 한다. 위 예제에서는 `(i32, i32)`이다.
+
+`for`나 `while`을 중첩해 쓸 때는 `break`가 값을 가질 수 없으므로, 바깥 변수에 결과를 담고 레이블로 빠져나온다.
+
+```rust
+fn main() {
+    let mut result = None;
+
+    'outer: for i in 1..=9 {
+        for j in 1..=9 {
+            if i * j == 42 {
+                result = Some((i, j));
+                break 'outer;
+            }
+        }
+    }
+
+    match result {
+        Some((i, j)) => println!("{} x {} = 42", i, j),
+        None => println!("없음"),
+    }
+}
+```
+
+```text
+6 x 7 = 42
+```
+
 ## 완전한 예제
 
 FizzBuzz, 합계, 소수 판별, 중첩 반복 탈출을 한꺼번에 다룬다.
