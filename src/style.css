@@ -1610,6 +1610,12 @@ html, body { max-width: 100%; overflow-x: clip }
 @media (max-width: 900px) { #theme-select { width: 120px } .header-inner { padding: 0 16px } }
 
 /* TOC gap */
+@media (min-width: 1000px) and (max-width: 1319px) {
+    .doc-layout { max-width: 1440px; grid-template-columns: 200px minmax(0, 1fr) 180px; grid-template-areas: "navigation article toc"; column-gap: 28px }
+    .doc-layout .toc { display: block; grid-area: toc; position: sticky; top: 96px; align-self: start; max-height: calc(100vh - 120px); overflow-y: auto; padding-top: 46px }
+    .doc-layout.is-sidebar-collapsed { grid-template-columns: minmax(0, 1fr) 180px; grid-template-areas: "navigation navigation" "article toc" }
+    .toc-inline { display: none }
+}
 @media (min-width: 1320px) {
     .doc-layout { grid-template-columns: 230px minmax(0, 780px) 220px; justify-content: center; gap: 48px }
     .doc-layout.is-sidebar-collapsed { grid-template-columns: minmax(0, 780px) 220px }
