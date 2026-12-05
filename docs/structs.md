@@ -186,6 +186,142 @@ mod tests {
 }
 ```
 
+### 유닛 구조체 예제
+
+필드가 없는 유닛 구조체는 크기가 0인 타입이다. 저장할 데이터 없이 트레이트 구현만 필요할 때 쓰며, 값은 타입 이름만으로 만든다(`Logger`, `Logger {}` 아님).
+
+```rust
+trait Greeter {
+    fn greet(&self, name: &str) -> String;
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Polite;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Casual;
+
+impl Greeter for Polite {
+    fn greet(&self, name: &str) -> String {
+        format!("안녕하세요, {name}님.")
+    }
+}
+
+impl Greeter for Casual {
+    fn greet(&self, name: &str) -> String {
+        format!("안녕, {name}!")
+    }
+}
+
+fn welcome(greeter: &impl Greeter, name: &str) {
+    println!("{}", greeter.greet(name));
+}
+
+fn main() {
+    welcome(&Polite, "철수");
+    welcome(&Casual, "영희");
+    println!("{}", std::mem::size_of::<Polite>()); // 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unit_structs_select_behavior_by_type() {
+        assert_eq!(Polite.greet("A"), "안녕하세요, A님.");
+        assert_eq!(Casual.greet("A"), "안녕, A!");
+    }
+
+    #[test]
+    fn unit_struct_has_zero_size() {
+        assert_eq!(std::mem::size_of::<Polite>(), 0);
+    }
+}
+```
+
+`Polite`와 `Casual`은 데이터가 없지만 서로 다른 타입이므로 같은 트레이트를 다르게 구현할 수 있다. 상태가 없는 전략 객체나 표식(marker) 타입으로 자주 쓰인다.
+
+### 메서드에서 필드 값 꺼내기
+
+일반 구조체는 필드 이름(`self.x`), 튜플 구조체는 인덱스(`self.0`)로 접근하거나, `let` 패턴으로 구조 분해해서 꺼낸다.
+
+```rust
+struct MoveMessage {
+    x: i32,
+    y: i32,
+}
+struct WriteMessage(String); // 튜플 구조체
+struct ChangeColorMessage(i32, i32, i32); // 튜플 구조체
+
+impl MoveMessage {
+    fn describe(&self) -> String {
+        format!("이동: ({}, {})", self.x, self.y) // 필드 이름으로 접근
+    }
+
+    fn into_pair(self) -> (i32, i32) {
+        let MoveMessage { x, y } = self; // 구조 분해
+        (x, y)
+    }
+}
+
+impl WriteMessage {
+    fn text(&self) -> &str {
+        &self.0 // 인덱스로 접근하고 String을 &str로 빌림
+    }
+
+    fn into_inner(self) -> String {
+        self.0 // 소유권을 넘기며 꺼냄
+    }
+}
+
+impl ChangeColorMessage {
+    fn describe(&self) -> String {
+        let ChangeColorMessage(r, g, b) = self; // 튜플 구조체도 구조 분해
+        format!("색상 변경: rgb({r}, {g}, {b})")
+    }
+
+    fn red(&self) -> i32 {
+        self.0
+    }
+}
+
+fn main() {
+    let m = MoveMessage { x: 10, y: 20 };
+    println!("{}", m.describe());
+    let (x, y) = m.into_pair();
+    println!("{x}, {y}");
+
+    let w = WriteMessage(String::from("안녕"));
+    println!("{}", w.text());
+    let owned: String = w.into_inner();
+    println!("{owned}");
+
+    let c = ChangeColorMessage(255, 128, 0);
+    println!("{} / red={}", c.describe(), c.red());
+}
+```
+
+```text
+이동: (10, 20)
+10, 20
+안녕
+안녕
+색상 변경: rgb(255, 128, 0) / red=255
+```
+
+| 방법 | 일반 구조체 | 튜플 구조체 |
+|---|---|---|
+| 필드 접근 | `self.x` | `self.0`, `self.1` |
+| 구조 분해 | `let MoveMessage { x, y } = self;` | `let ChangeColorMessage(r, g, b) = self;` |
+| 일부만 | `let MoveMessage { x, .. } = self;` | `let ChangeColorMessage(r, ..) = self;` |
+
+소유권에 유의한다.
+
+- `&self`에서 `i32` 같은 `Copy` 타입은 `self.x`로 값이 복사된다. `String`은 `Copy`가 아니므로 `&self.0`으로 빌리거나 `self.0.clone()`을 쓴다.
+- `self`를 값으로 받는 메서드(`into_inner(self)`)는 `String`도 꺼낼 수 있지만, 이후 그 구조체는 쓸 수 없다.
+- `&self`에서 구조 분해하면 `r`, `g`, `b`는 각 필드의 참조가 된다. 값이 필요하면 `*r`을 쓴다.
+
 ## PowerShell에서 테스트
 
 ```powershell

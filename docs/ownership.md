@@ -58,6 +58,130 @@ fn main() {
 - 함수가 값을 돌려주면 소유권이 다시 호출자에게 온다.
 - 소유권을 매번 주고받기 번거로우면 다음 장의 **참조(borrowing)**를 사용한다.
 
+## String 사용법으로 보는 소유권
+
+소유권을 가장 쉽게 확인할 수 있는 타입이 `String`이다.
+
+### &str과 String
+
+| | `&str` | `String` |
+|---|---|---|
+| 저장 위치 | 바이너리(리터럴) 또는 다른 데이터의 일부 | 힙 |
+| 소유 | 빌림(참조) | **소유** |
+| 크기 변경 | 불가 | 가능 |
+
+```rust
+fn main() {
+    let a: &str = "hello"; // 리터럴, 변경 불가
+    let mut s: String = String::from("hello"); // 힙에 복사해 소유
+    s.push_str(", world");
+    s.push('!');
+    println!("{} / {}", a, s);
+}
+```
+
+생성 방법은 `String::from("..")`, `"..".to_string()`, `"..".to_owned()`, `String::new()`가 있고 문자열 리터럴에서 만들면 효과는 같다.
+
+### 이동과 복제
+
+`String`은 `Copy`가 아니므로 대입하면 소유권이 이동한다. 둘 다 필요하면 `clone`으로 깊은 복사를 한다.
+
+```rust
+fn main() {
+    let s1 = String::from("hi");
+    let s2 = s1; // 소유권이 s2로 이동
+    // println!("{}", s1); // 컴파일 오류: s1은 더 이상 유효하지 않음
+    println!("{}", s2);
+
+    let s3 = s2.clone(); // 깊은 복사
+    println!("{} {}", s2, s3);
+}
+```
+
+### 함수에 전달: 이동과 빌림
+
+```rust
+fn take(s: String) {
+    println!("{}", s);
+} // 여기서 s가 해제된다
+
+fn length(s: &str) -> usize {
+    s.len()
+}
+
+fn shout(s: &mut String) {
+    s.push_str("!!");
+}
+
+fn add_suffix(mut s: String) -> String {
+    s.push_str("_v2");
+    s // 반환하며 소유권을 호출자에게 돌려줌
+}
+
+fn main() {
+    let mut name = String::from("rust");
+
+    println!("{}", length(&name)); // 빌림: name을 계속 사용할 수 있다
+    shout(&mut name); // 가변 빌림
+    println!("{}", name);
+
+    let name = add_suffix(name); // 소유권을 넘겼다가 돌려받음
+    println!("{}", name);
+
+    take(name); // 소유권 이동
+    // println!("{}", name); // 오류: 이미 이동됨
+}
+```
+
+읽기만 하는 함수는 `&String`보다 `&str`을 받는 편이 범용적이다. `&String`은 `&str`로 자동 변환되므로 리터럴과 `String`을 모두 넘길 수 있다.
+
+### 자주 쓰는 메서드와 결합
+
+```rust
+fn main() {
+    let s = String::from("Hello Rust");
+    println!("{}", s.len()); // 바이트 길이
+    println!("{}", s.contains("Rust"));
+    println!("{}", s.replace("Rust", "러스트"));
+    println!("{}", s.to_uppercase());
+    println!("{}", "  공백  ".trim());
+
+    let a = format!("{}-{}", "a", "b"); // 소유권을 가져가지 않는 결합
+    let b = String::from("a") + "b"; // + 는 왼쪽 String의 소유권을 가져감
+    println!("{} {}", a, b);
+}
+```
+
+여러 값을 합칠 때는 `format!`이 편하다.
+
+### 슬라이스와 한글
+
+슬라이스는 원본을 빌리므로, 슬라이스가 살아 있는 동안에는 원본을 수정할 수 없다.
+
+```rust
+fn main() {
+    let mut s = String::from("hello world");
+    let w = &s[0..5]; // s를 빌림
+    // s.clear(); // 오류: w가 s를 빌리는 중
+    println!("{}", w);
+    s.clear(); // w를 더 쓰지 않으므로 가능
+    println!("[{}]", s);
+}
+```
+
+문자열은 UTF-8이라 인덱스는 **바이트 단위**이며 한글은 글자당 3바이트다. 글자 경계가 아닌 위치에서 자르면 패닉이 발생한다.
+
+```rust
+fn main() {
+    let k = "안녕";
+    println!("{}", &k[0..3]); // "안"
+    // &k[0..2] // 패닉: 글자 경계가 아님
+    for c in k.chars() {
+        println!("{}", c); // 글자 단위 순회
+    }
+}
+```
+
 ## 흔한 함정
 
 - 반복문 안에서 `for s in vec`처럼 벡터를 직접 순회하면 벡터가 이동되어 이후에 쓸 수 없다. `for s in &vec`를 사용한다.

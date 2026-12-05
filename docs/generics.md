@@ -61,6 +61,20 @@ enum Result<T, E> { Ok(T), Err(E) }
 - `impl Point<f64>`: `f64`일 때만 존재하는 메서드(예: 원점까지의 거리)
 - `impl<T: Display> Point<T>`: `Display`를 구현한 `T`에 대해서만 존재
 
+### impl<T> Point<T>와 impl Point<f64> 비교
+
+| 구분 | `impl<T> Point<T>` | `impl Point<f64>` |
+| --- | --- | --- |
+| 의미 | 모든 `T`에 대한 구현 | `T = f64`인 경우만 구현 |
+| `<T>` 선언 | `impl` 뒤에 필요하다. 없으면 `T`라는 구체 타입을 찾으려다 오류가 난다 | 없다. 이미 구체 타입이다 |
+| 호출 가능한 타입 | `Point<i32>`, `Point<f64>`, `Point<&str>` 모두 | `Point<f64>`만. `Point<i32>`에서 호출하면 컴파일 오류(E0599) |
+| 메서드 안에서 `T`로 할 수 있는 일 | 바운드가 없으면 이동·참조 정도. `+`, `sqrt` 등은 트레이트 바운드가 필요하다 | `f64` 전용 연산(`sqrt`, `powi` 등)을 바로 쓴다 |
+| 용도 | `new`, `x()`처럼 타입과 무관한 공통 메서드 | 특정 타입에서만 의미 있는 메서드 |
+
+- **공존 가능**: 같은 타입에 여러 `impl`을 둘 수 있다. 단, `impl<T>`와 `impl Point<f64>`에 **같은 이름의 메서드**를 만들면 범위가 겹쳐 중복 정의 오류(E0592)가 난다. 구체 타입끼리(`Point<f64>`, `Point<i32>`)는 이름이 같아도 된다.
+- **중간 단계**: `impl<T: Display> Point<T>`처럼 바운드를 걸면 "그 트레이트를 구현한 `T`만" 허용한다. 숫자 전반을 다루려면 `f64`로 고정하는 대신 `T: Into<f64> + Copy` 같은 바운드를 쓰는 편이 일반적이다.
+- **고르는 기준**: 타입과 무관하면 `impl<T>`, 특정 타입에서만 의미가 있으면 `impl Point<f64>`, 조건부 허용이면 `impl<T: ...>`.
+
 ## 단형성화와 성능
 
 Rust 컴파일러는 제네릭 코드를 **사용된 구체 타입마다 복사해 전용 함수로 만듭니다**. `largest::<i32>`와 `largest::<f64>`는 컴파일 결과에서 서로 다른 함수입니다. 이 과정을 단형성화라고 합니다.
@@ -71,7 +85,7 @@ Rust 컴파일러는 제네릭 코드를 **사용된 구체 타입마다 복사�
 | 바이너리 크기 | - | 타입 종류가 많으면 코드가 늘어남 |
 | 컴파일 시간 | - | 인스턴스가 많을수록 길어짐 |
 
-그래서 제네릭은 "직접 구체 타입으로 작성한 코드와 같은 속도"를 냅니다. 코드 크기가 문제라면 19~23장에서 배울 트레이트 객체(`dyn Trait`)를 대안으로 고려합니다.
+그래서 제네릭은 "직접 구체 타입으로 작성한 코드와 같은 속도"를 냅니다. 코드 크기가 문제라면 20~24장에서 배울 트레이트 객체(`dyn Trait`)를 대안으로 고려합니다.
 
 ## 흔한 실수
 
@@ -302,6 +316,109 @@ mod tests {
         assert_eq!(sum_all::<f64>(&[]), 0.0);
     }
 }
+```
+
+## impl 범위 비교 예제
+
+`impl<T>`, `impl Point<f64>`, `impl Point<i32>`, `impl<T: Display>`, `impl<T: Into<f64> + Copy>`가 각각 어떤 타입에서 호출되는지 한 파일에서 비교한다.
+
+```rust
+use std::fmt::Display;
+
+#[derive(Debug, PartialEq)]
+struct Point<T> {
+    x: T,
+    y: T,
+}
+
+// 모든 T에서 사용 가능
+impl<T> Point<T> {
+    fn new(x: T, y: T) -> Self {
+        Point { x, y }
+    }
+
+    fn x(&self) -> &T {
+        &self.x
+    }
+}
+
+// T = f64일 때만 사용 가능
+impl Point<f64> {
+    fn distance_from_origin(&self) -> f64 {
+        (self.x.powi(2) + self.y.powi(2)).sqrt()
+    }
+}
+
+// T = i32일 때만 사용 가능. 위 impl과 메서드 이름이 달라야 한다
+impl Point<i32> {
+    fn manhattan(&self) -> i32 {
+        self.x.abs() + self.y.abs()
+    }
+}
+
+// Display를 구현한 T에서만 사용 가능
+impl<T: Display> Point<T> {
+    fn show(&self) -> String {
+        format!("({}, {})", self.x, self.y)
+    }
+}
+
+// 숫자 전반을 다루는 일반적인 방법: 바운드로 f64 변환
+impl<T: Into<f64> + Copy> Point<T> {
+    fn norm(&self) -> f64 {
+        let (x, y): (f64, f64) = (self.x.into(), self.y.into());
+        (x * x + y * y).sqrt()
+    }
+}
+
+fn main() {
+    let a = Point::new(3.0, 4.0);
+    let b = Point::new(3, -4);
+    let c = Point::new("가", "나");
+
+    println!("{} {}", a.x(), b.x()); // 모든 T
+    println!("{}", a.distance_from_origin()); // f64만
+    println!("{}", b.manhattan()); // i32만
+    // b.distance_from_origin(); // 오류 E0599: Point<i32>에는 없다
+    println!("{} {} {}", a.show(), b.show(), c.show()); // Display
+    println!("{} {}", a.norm(), b.norm()); // Into<f64> + Copy
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generic_impl_works_for_any_type() {
+        assert_eq!(*Point::new(1, 2).x(), 1);
+        assert_eq!(*Point::new("a", "b").x(), "a");
+    }
+
+    #[test]
+    fn f64_only_impl() {
+        assert_eq!(Point::new(3.0, 4.0).distance_from_origin(), 5.0);
+    }
+
+    #[test]
+    fn i32_only_impl() {
+        assert_eq!(Point::new(3, -4).manhattan(), 7);
+    }
+
+    #[test]
+    fn bounded_impls() {
+        assert_eq!(Point::new(1, 2).show(), "(1, 2)");
+        assert_eq!(Point::new(3, 4).norm(), 5.0);
+        assert_eq!(Point::new(3.0f32, 4.0f32).norm(), 5.0);
+    }
+}
+```
+
+```text
+3 3
+5
+7
+(3, 4) (3, -4) (가, 나)
+5 5
 ```
 
 ## PowerShell에서 테스트
