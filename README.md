@@ -146,7 +146,13 @@ node --test tests/theme.test.cjs tests/sidebar.test.cjs
 27. **유용한 크레이트 사용하기**
     - `serde`, `rand`, `clap`, `reqwest`
     - 크레이트 고르는 법과 문서 읽기
-28. **실전 프로젝트**
+28. **워크스페이스와 crates.io 배포**
+    - 워크스페이스 구성: 가상 매니페스트, `[workspace.package]`, `[workspace.dependencies]`
+    - 경로 의존성과 `version`, `publish = false`
+    - 배포 준비: 메타데이터, 문서화, SemVer, `cargo package --list`
+    - `cargo login`, `cargo publish --dry-run`, `cargo publish`
+    - `cargo yank`, 릴리스 흐름, 소유자와 자동화
+29. **실전 프로젝트**
     - 명령줄 도구 만들기 (`clap`)
     - 간단한 웹 서버 만들기 (`axum`)
     - 프로젝트 배포와 릴리스 빌드
