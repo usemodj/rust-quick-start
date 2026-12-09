@@ -579,6 +579,191 @@ borrow_mut 두 번 -> 패닉 = true
 - `RefCell`은 단일 스레드 전용입니다. 스레드 간에는 `Mutex`, `RwLock`을 씁니다(25장).
 - 일반적인 소유권 구조로 해결되는 곳에는 쓰지 않습니다. 우선 `&mut`로 설계하고, 불가피할 때만 내부 가변성을 고려합니다.
 
+## Rc<RefCell<T>>: 공유하면서 수정하기
+
+`Rc<T>`는 **여럿이 소유**하게 해 주지만 안쪽은 읽기 전용이고, `RefCell<T>`는 **불변 겉모습 뒤에서 수정**하게 해 주지만 소유자는 하나입니다. 둘을 겹친 `Rc<RefCell<T>>`가 "여럿이 소유하고 모두가 수정 가능"한 값입니다.
+
+| 계층 | 맡은 역할 | 호출 |
+|---|---|---|
+| `Rc` (바깥) | 소유자를 여러 명으로 늘림, 마지막 소유자가 사라질 때 해제 | `Rc::clone(&x)`, `Rc::strong_count(&x)` |
+| `RefCell` (안쪽) | 공유 참조 너머로 값을 읽고 씀, 빌림 규칙을 런타임에 검사 | `x.borrow()`, `x.borrow_mut()` |
+
+`Rc::clone`은 값을 복사하지 않고 카운트만 올리므로 값은 한 곳에만 있습니다. 어느 소유자가 `borrow_mut()`로 고쳐도 **모든 소유자에게 같은 변경이 보입니다.**
+
+### 예제: 공유 계좌, 이체, 로그 클로저
+
+- 창구 두 개(`Teller`)가 같은 계좌를 공유해 입출금합니다.
+- `transfer`는 서로 다른 두 계좌를 동시에 수정하며, 같은 계좌일 때의 패닉을 `Rc::ptr_eq`로 막습니다.
+- `make_logger`가 돌려주는 클로저 두 개가 같은 로그 벡터를 공유합니다.
+- 반복해서 쓰는 타입은 `type Shared<T> = Rc<RefCell<T>>;`로 줄이면 읽기 편합니다.
+
+```rust
+use std::cell::RefCell;
+use std::rc::Rc;
+
+type Shared<T> = Rc<RefCell<T>>;
+
+fn shared<T>(value: T) -> Shared<T> {
+    Rc::new(RefCell::new(value))
+}
+
+#[derive(Debug)]
+struct Account {
+    owner: String,
+    balance: i64,
+    history: Vec<String>,
+}
+
+// 같은 계좌를 여러 창구가 공유한다.
+struct Teller {
+    name: &'static str,
+    account: Shared<Account>,
+}
+
+impl Teller {
+    fn deposit(&self, amount: i64) {
+        let mut acc = self.account.borrow_mut();
+        acc.balance += amount;
+        acc.history.push(format!("{} +{amount}", self.name));
+    }
+
+    fn withdraw(&self, amount: i64) -> Result<(), String> {
+        let mut acc = self.account.borrow_mut();
+        if acc.balance < amount {
+            return Err(format!("{}: 잔액 부족 ({} < {amount})", self.name, acc.balance));
+        }
+        acc.balance -= amount;
+        acc.history.push(format!("{} -{amount}", self.name));
+        Ok(())
+    }
+}
+
+// 서로 다른 두 계좌 사이의 이체. 같은 계좌면 borrow_mut가 두 번 겹쳐 패닉하므로 먼저 걸러낸다.
+fn transfer(from: &Shared<Account>, to: &Shared<Account>, amount: i64) -> Result<(), String> {
+    if Rc::ptr_eq(from, to) {
+        return Err("같은 계좌로는 이체할 수 없습니다".to_string());
+    }
+    let mut src = from.borrow_mut();
+    let mut dst = to.borrow_mut();
+    if src.balance < amount {
+        return Err(format!("{}: 잔액 부족", src.owner));
+    }
+    src.balance -= amount;
+    dst.balance += amount;
+    src.history.push(format!("이체 -{amount} -> {}", dst.owner));
+    dst.history.push(format!("이체 +{amount} <- {}", src.owner));
+    Ok(())
+}
+
+// 클로저가 Rc 복제본을 캡처해 같은 로그에 쓴다.
+fn make_logger(log: &Shared<Vec<String>>, prefix: &'static str) -> impl Fn(&str) {
+    let log = Rc::clone(log);
+    move |msg| log.borrow_mut().push(format!("[{prefix}] {msg}"))
+}
+
+fn main() {
+    let alice = shared(Account { owner: "alice".into(), balance: 100, history: vec![] });
+    let bob = shared(Account { owner: "bob".into(), balance: 50, history: vec![] });
+
+    let t1 = Teller { name: "창구1", account: Rc::clone(&alice) };
+    let t2 = Teller { name: "창구2", account: Rc::clone(&alice) };
+    t1.deposit(30);
+    println!("{:?}", t2.withdraw(500));
+    t2.withdraw(80).unwrap();
+    println!("alice 잔액 = {}, Rc 개수 = {}", alice.borrow().balance, Rc::strong_count(&alice));
+
+    transfer(&alice, &bob, 20).unwrap();
+    println!("같은 계좌: {:?}", transfer(&alice, &alice, 1));
+    println!("alice = {:?}", alice.borrow());
+    println!("bob   = {:?}", bob.borrow());
+
+    let log = shared(Vec::new());
+    let info = make_logger(&log, "info");
+    let warn = make_logger(&log, "warn");
+    info("시작");
+    warn("디스크 부족");
+    println!("{:?}, Rc 개수 = {}", log.borrow(), Rc::strong_count(&log));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn account(owner: &str, balance: i64) -> Shared<Account> {
+        shared(Account { owner: owner.into(), balance, history: vec![] })
+    }
+
+    #[test]
+    fn tellers_share_one_account() {
+        let acc = account("a", 100);
+        let t1 = Teller { name: "t1", account: Rc::clone(&acc) };
+        let t2 = Teller { name: "t2", account: Rc::clone(&acc) };
+        t1.deposit(30);
+        assert!(t2.withdraw(500).is_err());
+        t2.withdraw(80).unwrap();
+        assert_eq!(acc.borrow().balance, 50);
+        assert_eq!(acc.borrow().history, ["t1 +30", "t2 -80"]);
+        assert_eq!(Rc::strong_count(&acc), 3);
+    }
+
+    #[test]
+    fn transfer_moves_money_and_rejects_same_account() {
+        let a = account("a", 100);
+        let b = account("b", 0);
+        transfer(&a, &b, 40).unwrap();
+        assert_eq!((a.borrow().balance, b.borrow().balance), (60, 40));
+        assert!(transfer(&a, &b, 1000).is_err());
+        assert!(transfer(&a, &a, 1).is_err());
+    }
+
+    #[test]
+    fn overlapping_borrow_is_detected() {
+        let acc = account("a", 1);
+        let guard = acc.borrow();
+        assert!(acc.try_borrow_mut().is_err());
+        drop(guard);
+        assert!(acc.try_borrow_mut().is_ok());
+    }
+
+    #[test]
+    fn closures_share_log() {
+        let log = shared(Vec::new());
+        let info = make_logger(&log, "info");
+        let warn = make_logger(&log, "warn");
+        info("a");
+        warn("b");
+        assert_eq!(*log.borrow(), ["[info] a", "[warn] b"]);
+        assert_eq!(Rc::strong_count(&log), 3);
+    }
+}
+```
+
+### 실행 결과
+
+```text
+Err("창구2: 잔액 부족 (130 < 500)")
+alice 잔액 = 50, Rc 개수 = 3
+같은 계좌: Err("같은 계좌로는 이체할 수 없습니다")
+alice = Account { owner: "alice", balance: 30, history: ["창구1 +30", "창구2 -80", "이체 -20 -> bob"] }
+bob   = Account { owner: "bob", balance: 70, history: ["이체 +20 <- alice"] }
+["[info] 시작", "[warn] 디스크 부족"], Rc 개수 = 3
+```
+
+### 예제 따라가기
+
+1. **공유 수정:** `alice`와 두 창구가 같은 `Account`를 가리켜 `Rc` 개수가 3입니다. 창구1이 입금한 130원이 창구2에게도 바로 보이고, 출금 실패 메시지에 `130`이 나옵니다.
+2. **빌림은 짧게:** 메서드마다 `borrow_mut()`로 얻은 `acc`가 함수 끝에서 사라지므로 다음 호출과 겹치지 않습니다. `main`에서 `alice.borrow().balance`를 출력하는 임시 `Ref`도 그 줄이 끝나면 해제됩니다.
+3. **같은 값을 두 번 빌리지 않기:** `transfer(&alice, &alice, 1)`은 `from`과 `to`가 같은 값이라 `borrow_mut()`가 두 번 겹칩니다. `Rc::ptr_eq`로 같은 값인지 먼저 확인해 패닉 대신 `Err`를 돌려줍니다.
+4. **클로저와 공유:** `make_logger`는 `Rc::clone`을 클로저 안으로 옮깁니다(`move`). 로그 하나를 `main`과 클로저 둘이 소유해 개수가 3이고, 클로저가 쓴 줄이 `log`에 쌓입니다.
+
+### 패턴과 주의점
+
+- **`Rc<RefCell<T>>`가 어울리는 곳:** 그래프·트리의 공유 노드, GUI 이벤트 핸들러가 함께 쓰는 상태, 테스트용 가짜(mock) 객체가 호출 기록을 남길 때처럼 **소유자를 정적으로 정할 수 없는** 경우입니다.
+- **빌림 가드를 오래 들고 있지 않기:** `let g = x.borrow_mut();`를 쥔 채 같은 값을 다시 빌리는 함수를 부르면 패닉합니다. 값을 먼저 꺼내 쓰고 가드를 `drop`하거나, 블록 `{ }`으로 범위를 좁히세요. 불확실하면 `try_borrow_mut()`로 `Result`를 받습니다.
+- **복제는 `Rc::clone(&x)`로:** `x.clone()`도 같은 동작이지만 `Rc`의 얕은 복제임이 드러나도록 `Rc::clone`을 관례로 씁니다. 안쪽 값 자체를 복사하려면 `x.borrow().clone()`입니다.
+- **순환 주의:** `Rc<RefCell<Node>>`끼리 서로 가리키면 누수가 생깁니다. 부모 링크 같은 되돌아가는 쪽은 `Weak`로 두세요(아래 절).
+- **스레드 간 공유 불가:** 둘 다 `!Send`입니다. 스레드에서는 `Arc<Mutex<T>>`를 씁니다(25장).
+
 ## Drop과 자원 해제
 
 `Drop` 트레이트는 값이 스코프를 벗어날 때 실행할 정리 코드를 지정합니다. 파일 닫기, 락 해제 등에 쓰이며 RAII 패턴의 근간입니다.
@@ -705,6 +890,15 @@ impl Subject {
         self.listeners.push(Rc::downgrade(l));
     }
 
+    // 구독 해제: 같은 Rc를 가리키는 Weak와 이미 죽은 Weak를 함께 제거하고, 제거한 개수를 돌려준다
+    fn unsubscribe(&mut self, l: &Rc<dyn Listener>) -> usize {
+        let target = Rc::downgrade(l);
+        let before = self.listeners.len();
+        self.listeners
+            .retain(|w| w.strong_count() > 0 && !Weak::ptr_eq(w, &target));
+        before - self.listeners.len()
+    }
+
     // 살아 있는 구독자에게만 알리고, 사라진 Weak는 정리한다
     fn emit(&mut self, event: &str) -> usize {
         self.listeners.retain(|w| w.upgrade().is_some());
@@ -739,6 +933,10 @@ fn main() {
     drop(b);
     println!("2차 구독자 {}명", subject.emit("tick"));
     println!("A 로그 = {:?}", a.log.borrow());
+
+    println!("A 구독 해제: {}건 제거", subject.unsubscribe(&a_dyn));
+    println!("3차 구독자 {}명", subject.emit("tock"));
+    println!("A 로그 = {:?}", a.log.borrow());
 }
 
 #[cfg(test)]
@@ -750,6 +948,22 @@ mod tests {
         reset_dropped();
         make_cycle();
         assert_eq!(dropped(), 0);
+    }
+
+    #[test]
+    fn unsubscribed_listener_stops_receiving() {
+        let mut s = Subject::default();
+        let a = Rc::new(Logger { name: "A".into(), log: RefCell::new(vec![]) });
+        let b = Rc::new(Logger { name: "B".into(), log: RefCell::new(vec![]) });
+        let a_dyn: Rc<dyn Listener> = a.clone();
+        let b_dyn: Rc<dyn Listener> = b.clone();
+        s.subscribe(&a_dyn);
+        s.subscribe(&b_dyn);
+        assert_eq!(s.unsubscribe(&a_dyn), 1);
+        assert_eq!(s.unsubscribe(&a_dyn), 0);
+        assert_eq!(s.emit("x"), 1);
+        assert!(a.log.borrow().is_empty());
+        assert_eq!(b.log.borrow().len(), 1);
     }
 
     #[test]
@@ -805,6 +1019,9 @@ Weak 구조 drop 횟수 = 2 (정상 해제)
 1차 구독자 2명
 2차 구독자 1명
 A 로그 = ["A: start", "A: tick"]
+A 구독 해제: 1건 제거
+3차 구독자 0명
+A 로그 = ["A: start", "A: tick"]
 ```
 
 **예제 따라가기**
@@ -812,6 +1029,7 @@ A 로그 = ["A: start", "A: tick"]
 - **누수 재현:** `Leaky`는 `Drop`에서 카운터를 올립니다. `make_cycle()`이 끝나 `a`, `b` 변수가 사라져도 서로의 `other`가 붙잡고 있어 `drop`이 **한 번도 호출되지 않아** 카운터가 `0`입니다. 컴파일도 되고 오류도 없는 조용한 누수입니다.
 - **Weak로 해결:** `Safe`는 `other`를 `Weak`로 가집니다. strong 카운트는 변수 하나뿐(`1`)이고 상대가 들고 있는 것은 weak(`1`)입니다. 함수가 끝나면 strong이 0이 되어 둘 다 drop되고 카운터는 `2`가 됩니다. 한쪽만 `Weak`로 바꿔도 순환이 끊기지만, 서로 대등한 관계라면 위처럼 양쪽 모두 `Weak`로 둘 수 있습니다.
 - **옵서버 패턴:** `Subject`는 구독자를 `Weak<dyn Listener>`로만 보관하므로, 구독자의 수명은 구독자를 소유한 쪽이 결정합니다. `b`를 `drop`하면 strong이 0이 되어 `upgrade()`가 `None`을 주고, `emit`의 `retain`이 죽은 항목을 정리해 2명에서 1명으로 줄어듭니다. 만약 `Subject`가 `Rc`를 들고 있었다면 구독 해제를 잊을 때마다 구독자가 영영 남았을 것입니다.
+- **구독 해제(`unsubscribe`):** `Rc::downgrade(l)`로 만든 `Weak`와 목록의 각 `Weak`를 `Weak::ptr_eq`로 비교해 **같은 할당을 가리키는 항목만** 제거하고, 이미 죽은 항목(`strong_count() == 0`)도 함께 정리해 제거한 개수를 돌려줍니다. 예제에서 `a`를 해제하면 `1건 제거`, 이후 `emit`은 구독자가 `0명`이라 A 로그가 늘지 않습니다. 같은 `Rc`로 다시 호출하면 `0`을 돌려주므로 중복 해제도 안전합니다. 비교는 값(`==`)이 아니라 **포인터 동일성**이라, 이름이 같은 다른 구독자는 건드리지 않습니다.
 - **`upgrade()` 후 사용:** `upgrade()`가 돌려주는 `Rc`는 그 순간만 강한 참조이므로, 사용 중에 값이 해제될 걱정 없이 `l.notify(...)`를 호출할 수 있습니다.
 - **`const { Cell::new(0) }`:** `thread_local!`의 초기화 식을 `const`로 써서 지연 초기화 비용을 없앤 형태입니다. 카운터를 전역처럼 쓰기 위한 장치일 뿐 `Weak`와는 무관합니다.
 

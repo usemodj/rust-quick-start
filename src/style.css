@@ -586,7 +586,8 @@ footer>span {
     margin: 14px 0
 }
 
-.markdown ul {
+.markdown ul,
+.markdown ol {
     padding-left: 22px
 }
 

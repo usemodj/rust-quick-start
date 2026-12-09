@@ -95,6 +95,67 @@ trait Shape {
 }
 ```
 
+### `where Self: Sized`란?
+
+`where Self: Sized`는 "**이 메서드는 `Self` 타입의 크기가 컴파일 타임에 고정되어 있을 때(`Sized`)만 호출할 수 있다**"는 제약 조건입니다.
+
+- **`Sized`란:** 컴파일 타임에 크기를 아는 타입입니다. `i32`, `String`, 구조체 같은 구체 타입은 모두 `Sized`입니다. 반대로 `dyn Trait`, `str`, `[T]`는 크기를 알 수 없는(unsized) 타입입니다.
+- **`Self`란:** 트레이트 안에서 "이 트레이트를 구현하는 실제 타입"입니다. `Square`로 호출하면 `Self = Square`(`Sized`), `Box<dyn Shape>` 안의 값으로 호출하면 `Self = dyn Shape`(unsized)입니다.
+- **왜 필요한가:** `fn duplicate(&self) -> Self`는 반환값을 스택에 담으려면 `Self`의 크기를 알아야 합니다. 그런데 `dyn Shape`는 크기를 알 수 없어서 vtable로 부를 수 없으므로, 그런 메서드가 하나라도 있으면 트레이트 전체가 `dyn`으로 쓸 수 없게 됩니다.
+- **해결:** 해당 메서드에만 `where Self: Sized`를 붙이면 "이 메서드는 구체 타입에서만 부를 수 있다"고 선언해 **vtable에서 빠집니다.** 그러면 나머지 메서드는 `dyn`으로 그대로 쓸 수 있습니다.
+
+```rust
+trait Shape {
+    fn area(&self) -> f64;
+    fn duplicate(&self) -> Self
+    where
+        Self: Sized;
+    fn describe(&self) -> String {
+        format!("넓이 {:.1}", self.area())
+    }
+}
+
+#[derive(Clone)]
+struct Square(f64);
+
+impl Shape for Square {
+    fn area(&self) -> f64 {
+        self.0 * self.0
+    }
+    fn duplicate(&self) -> Self {
+        self.clone()
+    }
+}
+
+fn main() {
+    let sq = Square(2.0);
+    let copy = sq.duplicate(); // 구체 타입이므로 Sized: 호출 가능
+    println!("{}", copy.describe());
+
+    let boxed: Box<dyn Shape> = Box::new(sq); // 트레이트는 dyn 호환
+    println!("{}", boxed.describe()); // dyn으로 호출 가능
+    // boxed.duplicate(); // 오류: the `duplicate` method cannot be invoked on a trait object
+}
+
+#[test]
+fn sized_method_is_excluded_from_dyn_only() {
+    let sq = Square(3.0);
+    assert_eq!(sq.duplicate().area(), 9.0);
+    let boxed: Box<dyn Shape> = Box::new(sq);
+    assert_eq!(boxed.describe(), "넓이 9.0");
+}
+```
+
+```text
+넓이 4.0
+넓이 4.0
+```
+
+- `Square`로 `duplicate()`를 부르는 것은 `Self = Square`라 허용됩니다.
+- `Box<dyn Shape>`로 `duplicate()`를 부르면 `the duplicate method cannot be invoked on a trait object` 오류가 납니다. 다만 `area`와 `describe`는 그대로 호출됩니다.
+- 이 제약은 메서드 하나에만 걸리며, 트레이트 자체에 `trait Shape: Sized`처럼 붙이면 **모든** `dyn` 사용이 막히므로 주의하세요.
+- 같은 방식으로 제네릭 메서드(`fn f<T>(&self) where Self: Sized`)도 `dyn` 호환성을 해치지 않으면서 둘 수 있습니다.
+
 ## 상태 패턴
 
 **상태 패턴**은 객체의 내부 상태에 따라 동작이 달라지고, 상태 전이를 상태 객체가 담당하는 디자인 패턴입니다. 게시글(`Post`)을 예로 들면 초안(Draft) → 검토 대기(PendingReview) → 게시됨(Published) 순으로 진행되고, **게시된 후에만 내용이 보여야** 합니다.
@@ -938,6 +999,10 @@ mod tests {
     }
 }
 ```
+
+## 객체지향 심화
+
+비교표, 캡슐화·상속 대체·다형성 심화, 연산자/Drop 트레이트, 전략·커맨드 패턴, 트레이트 객체 컴파일 에러는 별도 페이지 [24-1. 객체지향 심화](/docs/oop-advanced)에서 다룹니다.
 
 ## PowerShell에서 테스트
 

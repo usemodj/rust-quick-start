@@ -17,12 +17,13 @@ struct Document {
     markdown: &'static str,
 }
 
-const CATEGORIES: [&str; 6] = [
+const CATEGORIES: [&str; 7] = [
     "1부. 시작하기",
     "2부. 프로그래밍 기본 개념",
     "3부. Rust의 핵심 개념",
     "4부. 더 깊이 이해하기",
     "5부. 동시성과 실전",
+    "6부. 고급 기능",
     "부록",
 ];
 
@@ -53,6 +54,7 @@ static DOCUMENTS: &[Document] = &[
     doc!("slices", "12. 슬라이스", 2, "문자열 슬라이스와 배열 슬라이스"),
     doc!("structs", "13. 구조체", 2, "구조체, 메서드, 연관 함수"),
     doc!("enums", "14. 열거형과 패턴 매칭", 2, "enum, Option, match"),
+    doc!("patterns", "14-1. 패턴과 매칭 심화", 2, "패턴 문법, 구조 분해, 슬라이스 패턴, let else"),
     doc!("modules", "15. 모듈 시스템", 2, "패키지, 크레이트, 모듈, pub과 use"),
     doc!("collections", "16. 컬렉션", 2, "Vec, String, HashMap"),
     doc!("error-handling", "17. 오류 처리", 2, "panic!, Result, ? 연산자"),
@@ -63,11 +65,14 @@ static DOCUMENTS: &[Document] = &[
     doc!("closures-iterators", "22. 클로저와 이터레이터", 3, "Fn 계열, Iterator와 어댑터"),
     doc!("smart-pointers", "23. 스마트 포인터", 3, "Box, Rc, RefCell, Drop, Weak"),
     doc!("oop", "24. 객체지향 프로그래밍", 3, "캡슐화, 합성, 다형성, 상태 패턴"),
+    doc!("oop-advanced", "24-1. 객체지향 심화", 3, "비교표, 슈퍼트레이트, Any, 전략·커맨드 패턴"),
     doc!("concurrency", "25. 동시성", 4, "스레드, 채널, Arc와 Mutex"),
     doc!("async-intro", "26. 비동기 프로그래밍 입문", 4, "async/await, Future, Tokio"),
     doc!("crates", "27. 유용한 크레이트", 4, "serde, rand, clap, reqwest"),
     doc!("workspace-publish", "28. 워크스페이스와 crates.io 배포", 4, "워크스페이스, 메타데이터, cargo publish, yank"),
     doc!("project", "29. 실전 프로젝트", 4, "CLI 도구, axum 웹 서버, 배포"),
+    doc!("unsafe-rust", "30. 안전하지 않은 Rust", 5, "원시 포인터, unsafe 함수, FFI, static mut, Miri"),
+    doc!("macros", "31. 매크로", 5, "macro_rules!, 반복 패턴, 위생성, 절차적 매크로"),
     doc!("appendix-keywords", "부록 A. 키워드 정리", 5, "Rust 예약어와 용도"),
     doc!("appendix-operators", "부록 B. 연산자와 기호", 5, "연산자와 기호 한눈에 보기"),
     doc!("appendix-derive", "부록 C. derive 트레이트", 5, "자주 쓰는 derive 트레이트"),

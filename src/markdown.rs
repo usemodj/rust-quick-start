@@ -6,6 +6,7 @@ pub fn render(source: &str) -> String {
     let mut code_lang = String::new();
     let mut code_buffer = String::new();
     let mut in_list = false;
+    let mut ordered = false;
     let mut paragraph = String::new();
 
     fn flush_paragraph(html: &mut String, paragraph: &mut String) {
@@ -24,7 +25,7 @@ pub fn render(source: &str) -> String {
         if trimmed.starts_with("```") {
             flush_paragraph(&mut html, &mut paragraph);
             if in_list {
-                html.push_str("</ul>\n");
+                html.push_str(if ordered { "</ol>\n" } else { "</ul>\n" });
                 in_list = false;
             }
             if in_code {
@@ -66,7 +67,7 @@ pub fn render(source: &str) -> String {
         if trimmed.is_empty() {
             flush_paragraph(&mut html, &mut paragraph);
             if in_list {
-                html.push_str("</ul>\n");
+                html.push_str(if ordered { "</ol>\n" } else { "</ul>\n" });
                 in_list = false;
             }
             continue;
@@ -83,7 +84,7 @@ pub fn render(source: &str) -> String {
             if let Some(alignments) = alignments {
                 flush_paragraph(&mut html, &mut paragraph);
                 if in_list {
-                    html.push_str("</ul>\n");
+                    html.push_str(if ordered { "</ol>\n" } else { "</ul>\n" });
                     in_list = false;
                 }
                 lines.next(); // Consume the delimiter row.
@@ -128,7 +129,7 @@ pub fn render(source: &str) -> String {
         if let Some((level, text)) = heading {
             flush_paragraph(&mut html, &mut paragraph);
             if in_list {
-                html.push_str("</ul>\n");
+                html.push_str(if ordered { "</ol>\n" } else { "</ul>\n" });
                 in_list = false;
             }
             if level == 2 || level == 3 {
@@ -140,16 +141,25 @@ pub fn render(source: &str) -> String {
             } else {
                 html.push_str(&format!("<h{level}>{}</h{level}>\n", inline(text)));
             }
-        } else if let Some(item) = trimmed.strip_prefix("- ") {
+        } else if let Some((is_ordered, item)) = trimmed
+            .strip_prefix("- ")
+            .map(|item| (false, item))
+            .or_else(|| ordered_item(trimmed).map(|item| (true, item)))
+        {
             flush_paragraph(&mut html, &mut paragraph);
+            if in_list && ordered != is_ordered {
+                html.push_str(if ordered { "</ol>\n" } else { "</ul>\n" });
+                in_list = false;
+            }
             if !in_list {
-                html.push_str("<ul>\n");
+                html.push_str(if is_ordered { "<ol>\n" } else { "<ul>\n" });
                 in_list = true;
+                ordered = is_ordered;
             }
             html.push_str(&format!("<li>{}</li>\n", inline(item)));
         } else {
             if in_list {
-                html.push_str("</ul>\n");
+                html.push_str(if ordered { "</ol>\n" } else { "</ul>\n" });
                 in_list = false;
             }
             if !paragraph.is_empty() {
@@ -160,12 +170,21 @@ pub fn render(source: &str) -> String {
     }
     flush_paragraph(&mut html, &mut paragraph);
     if in_list {
-        html.push_str("</ul>\n");
+        html.push_str(if ordered { "</ol>\n" } else { "</ul>\n" });
     }
     if in_code {
         html.push_str("</code></pre>\n");
     }
     html
+}
+
+fn ordered_item(line: &str) -> Option<&str> {
+    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+    if (1..=3).contains(&digits) {
+        line[digits..].strip_prefix(". ")
+    } else {
+        None
+    }
 }
 
 // Split a simple table row while preserving pipes inside inline code or escaped as \\|.

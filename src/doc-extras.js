@@ -80,15 +80,21 @@
         run.addEventListener('click', async () => {
             const source = code.textContent;
             const url = `${PLAYGROUND}?version=stable&mode=debug&edition=2024&code=${encodeURIComponent(source)}`;
-            if (url.length <= 7000) {
+            // The Playground CDN rejects URLs over ~8 KB with "414 ERROR"; longer examples go through the clipboard.
+            if (url.length <= 7500) {
                 window.open(url, '_blank', 'noopener');
                 return;
             }
+            let copied = false;
             try {
                 await navigator.clipboard.writeText(source);
+                copied = true;
             } catch (_) {
                 // The user can still select and copy the code manually.
             }
+            const original = run.textContent;
+            run.textContent = copied ? '코드 복사됨 · Playground에 붙여넣기' : '코드를 직접 복사해 붙여넣으세요';
+            setTimeout(() => { run.textContent = original; }, 4000);
             window.open(PLAYGROUND, '_blank', 'noopener');
         });
         toolbar.append(run);
