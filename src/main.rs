@@ -61,6 +61,7 @@ static DOCUMENTS: &[Document] = &[
     doc!("testing", "18. 테스트 작성하기", 2, "단위·통합·문서 테스트, 구조와 작성 요령"),
     doc!("generics", "19. 제네릭", 3, "제네릭 함수·타입과 단형성화"),
     doc!("traits", "20. 트레이트", 3, "트레이트 정의, 바운드, dyn Trait"),
+    doc!("trait-objects-vs-generics", "20-1. 트레이트 객체와 제네릭 바운드", 3, "정적·동적 디스패치, 객체 안전성, 선택 기준"),
     doc!("lifetimes", "21. 라이프타임", 3, "참조의 유효 범위 표기"),
     doc!("closures-iterators", "22. 클로저와 이터레이터", 3, "Fn 계열, Iterator와 어댑터"),
     doc!("smart-pointers", "23. 스마트 포인터", 3, "Box, Rc, RefCell, Drop, Weak"),
