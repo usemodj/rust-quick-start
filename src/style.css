@@ -68,6 +68,12 @@ input {
     letter-spacing: .04em
 }
 
+.brand-logo img {
+    display: block;
+    height: 32px;
+    width: auto
+}
+
 .brand-mark {
     display: grid;
     place-items: center;
