@@ -11,6 +11,16 @@ cargo test         # 모든 마크다운 예제를 컴파일하고 테스트까�
 node --test tests/theme.test.cjs tests/sidebar.test.cjs
 ```
 
+Linux에서는 Bash와 `flock`을 사용해 서버를 백그라운드에서 실행하고 정지할 수 있습니다.
+
+```bash
+./start-server.sh
+./stop-server.sh
+```
+
+실행 스크립트는 서버를 빌드하며, 로그는 `target/server/server.log`에 저장됩니다.
+정지 스크립트는 실행 스크립트로 시작한 서버만 정지합니다. 주소와 포트는 기존처럼 `.env` 또는 환경 변수로 설정합니다.
+
 문서를 추가하려면 `docs\<slug>.md`를 만들고 `src\main.rs`의 `DOCUMENTS`에 `doc!` 항목을 등록하세요.
 순수 `rust` 코드 블록은 `fn main`과 `#[cfg(test)]` 테스트를 갖춘 std 전용 완전한 프로그램이어야 합니다.
 
